@@ -409,7 +409,7 @@ type OneOrderResponse {
   status: OrderStatus!
   paymentStatus: PaymentStatus!
   paymentMethod: PaymentMethod!
-  currency: Currency!
+  currency: SharedCurrency!
   shippingAddress: OneAddressResponse!
   couponId: ID
   couponCode: String
@@ -460,11 +460,6 @@ enum PaymentStatus {
 enum PaymentMethod {
   CASH
   CARD
-}
-
-enum Currency {
-  EGP
-  USD
 }
 
 enum CancelResone {
@@ -749,7 +744,7 @@ enum SortProduts {
 
 type Mutation {
   receivedPurchaseProducts(purchaseProductId: ID!, input: ReceivedDTO!): OnePurchaseProductResponse!
-  createOrder(couponCode: String, currency: Currency!, paymentMethod: PaymentMethod!, shippingAddress: AddressInput!): OneOrderResponse!
+  createOrder(couponCode: String, currency: SharedCurrency!, paymentMethod: PaymentMethod!, shippingAddress: AddressInput!): OneOrderResponse!
   refundOrderRequest(orderId: ID!, items: [RefundItemInput!]!, refundReason: RefundResone!, refundReasonOther: String): OrderMessageResponse!
   rejectRefundRequest(orderId: ID!, rejectionReason: RejectionReason!, rejectReasonOther: String): OrderMessageResponse!
   refundOrder(orderId: ID!, cashMethod: CashReturnMethod, receiptUrl: String): OrderMessageResponse!

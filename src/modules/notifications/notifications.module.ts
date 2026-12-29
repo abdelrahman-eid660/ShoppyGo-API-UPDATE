@@ -11,6 +11,8 @@ import { FCMService } from 'src/common/service';
   imports : [NotificationModel , SharedAuthenticationModule],
   controllers: [NotificationsController],
   exports:[NotificationsService],
-  providers: [NotificationsService , NotificationRepository , RealtimeGetway , FCMService],
+  providers: [NotificationsService , NotificationRepository , RealtimeGetway ,
+     FCMService
+    ],
 })
 export class NotificationsModule {}

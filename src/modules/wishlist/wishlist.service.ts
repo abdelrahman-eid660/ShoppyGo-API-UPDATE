@@ -18,7 +18,8 @@ export class WishlistService {
   ){}
 
   async create({variantId , productId}: CreateWishlistDto , user : HUserDocument) : Promise<IWishlist> {
-    productId = TransformToObjectId(productId as unknown as string) ?? undefined
+    console.log({variantId , productId});
+    productId = productId ? TransformToObjectId(productId as unknown as string) : undefined;
     variantId = TransformToObjectId(variantId as unknown as string)
     const variantExist = await this.productVariantRepository.findOne({filter : {_id :  variantId, isPublished : true}})
     if (!variantExist) {

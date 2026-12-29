@@ -6,7 +6,7 @@ import {
   SchemaFactory,
 } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
-import { CancelReasonEnum, CurrencyEnum, OrderStatusEnum, PaymentMethodEnum, PaymentStatusEnum, RefundResoneEnum, RefundTypeEnum } from 'src/common/enum';
+import { CancelReasonEnum, OrderStatusEnum, PaymentMethodEnum, PaymentStatusEnum, RefundResoneEnum, RefundTypeEnum, SharedCurrencyEnum } from 'src/common/enum';
 import type {Address , IOrder, IOrderItem } from 'src/common/interface';
 import { Address as AdressSchema } from './user.model';
 export type HOrderDocument = HydratedDocument<IOrder>;
@@ -41,13 +41,16 @@ export class Order implements Partial<IOrder> {
       requestReturnQuantity: {type : Number , default : 0},
       refundedQuantity: {type : Number , default : 0},
       subTotal : {type : Number , required : true},
+      unitCostSnapshot: { type: Types.Decimal128 },
+      totalCostSnapshot: { type: Types.Decimal128 },
+      costCurrencySnapshot: {type: String, enum: SharedCurrencyEnum},
     }),
     required : true, _id : false
   }])
   items!: IOrderItem[] ;
 
-  @Prop({type  :String , enum : CurrencyEnum , default : CurrencyEnum.EGP , required : true})
-  currency!: CurrencyEnum ;
+  @Prop({type  :String , enum : SharedCurrencyEnum , default : SharedCurrencyEnum.EGP , required : true})
+  currency!: SharedCurrencyEnum ;
   @Prop({type  :String , enum : PaymentMethodEnum , default : PaymentMethodEnum.CASH})
   paymentMethod!: PaymentMethodEnum ;
   @Prop({type  :String , enum : PaymentStatusEnum , default : PaymentStatusEnum.PENDING})

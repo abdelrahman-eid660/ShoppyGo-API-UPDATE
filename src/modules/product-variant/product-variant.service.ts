@@ -68,7 +68,7 @@ export class ProductVariantService {
       if (productVariantExist) {
         throw new ConflictException("This variant already exists with the same SKU please write another SKU or let it.")
     }
-    const productVariant = await this.productVariantRepository.create({data : {attributes : attributes ?? [] , images : images ?? [] , price : price ? price : product.basePrice  , productId : TransformToObjectId(productId as unknown as string) , sku : finalSku , createdBy : user._id}})
+    const productVariant = await this.productVariantRepository.create({data : {attributes : attributes ?? [] , images : images ?? [] , price : price ? price : product.basePrice  , productId : TransformToObjectId(productId as unknown as string) , sku : finalSku , createdBy : user._id , brandId : product.brandId , categoryId : product.categoryId}})
     if (!productVariant) {
       throw new BadRequestException("Fail to create Variant to this product")
     }

@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { CurrencyEnum, PaymentMethodEnum, PaymentStatusEnum, ProviderPaymentEnum } from "../enum";
+import { SharedCurrencyEnum, PaymentMethodEnum, PaymentStatusEnum, ProviderPaymentEnum } from "../enum";
 import { IUser } from "./user.interface";
 import { IOrder } from "./order.interface";
 
@@ -12,7 +12,7 @@ export interface IPayment {
   amount: number;
   refundedAmount?: number;
   
-  currency: CurrencyEnum;
+  currency: SharedCurrencyEnum;
   status: PaymentStatusEnum;
   provider: ProviderPaymentEnum
   

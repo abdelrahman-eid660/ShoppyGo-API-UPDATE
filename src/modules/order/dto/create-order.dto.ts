@@ -9,15 +9,15 @@ import {
   IsMongoId,
 } from 'class-validator';
 import { AddressDTO } from 'src/common/dto';
-import { CurrencyEnum, PaymentMethodEnum } from 'src/common/enum';
+import { SharedCurrencyEnum, PaymentMethodEnum } from 'src/common/enum';
 import type { Address, IOrder } from 'src/common/interface';
 import { Types } from 'mongoose';
 export class CreateOrderDto implements Partial<IOrder> {
   @IsOptional()
   @IsString()
   couponCode?: string;
-  @IsEnum(CurrencyEnum)
-  currency!: CurrencyEnum;
+  @IsEnum(SharedCurrencyEnum)
+  currency!: SharedCurrencyEnum;
   @IsEnum(PaymentMethodEnum)
   paymentMethod!: PaymentMethodEnum;
   @ValidateNested()
@@ -58,9 +58,9 @@ export class CreateOrderGQLDTO {
   @IsOptional()
   @IsString()
   couponCode?: string;
-  @Field(() => CurrencyEnum)
-  @IsEnum(CurrencyEnum)
-  currency!: CurrencyEnum;
+  @Field(() => SharedCurrencyEnum)
+  @IsEnum(SharedCurrencyEnum)
+  currency!: SharedCurrencyEnum;
   @Field(() => PaymentMethodEnum)
   @IsEnum(PaymentMethodEnum)
   paymentMethod!: PaymentMethodEnum;

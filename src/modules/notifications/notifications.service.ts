@@ -1,13 +1,15 @@
 /* eslint-disable @typescript-eslint/no-floating-promises */
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { CacheService, FCMService } from 'src/common/service';
+import { CacheService,
+   FCMService 
+  } from 'src/common/service';
 import { RealtimeGetway } from '../realtime';
 import { NotificationRepository } from 'src/DB/Repository';
 import { TransformToObjectId } from 'src/common/utils/ObjectId';
 import { INotification, IPagination, ISendToPermissionNotification, ISendToRoleNotification, ISendToUserNotification } from 'src/common/interface';
 import { Types } from 'mongoose';
 import { AllNotificationsDTO } from './dto';
-import { RoleEnum, SharedSortEnum, SortEnum } from 'src/common/enum';
+import { SharedSortEnum, SortEnum } from 'src/common/enum';
 import { HUserDocument } from 'src/DB/models';
 
 @Injectable()

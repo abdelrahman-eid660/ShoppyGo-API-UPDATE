@@ -10,7 +10,7 @@ import { Types } from 'mongoose';
 import {
   CancelReasonEnum,
   CashReturnMethodEnum,
-  CurrencyEnum,
+  SharedCurrencyEnum,
   OrderStatusEnum,
   PaymentMethodEnum,
   PaymentStatusEnum,
@@ -32,7 +32,7 @@ import { OneAddressResponse, OneUserResponse } from 'src/modules/user/entity';
 import { OneWarehouseResponse } from 'src/modules/warehouse/entities/warehouse.entity';
 registerEnumType(RefundTypeEnum, { name: 'RefundType' });
 registerEnumType(RefundResoneEnum, { name: 'RefundResone' });
-registerEnumType(CurrencyEnum, { name: 'Currency' });
+registerEnumType(SharedCurrencyEnum, { name: 'Currency' });
 registerEnumType(CancelReasonEnum, { name: 'CancelResone' });
 registerEnumType(PaymentMethodEnum, { name: 'PaymentMethod' });
 registerEnumType(PaymentStatusEnum, { name: 'PaymentStatus' });
@@ -91,8 +91,8 @@ export class OneOrderResponse implements IOrder {
   paymentStatus!: PaymentStatusEnum;
   @Field(() => PaymentMethodEnum)
   paymentMethod!: PaymentMethodEnum;
-  @Field(() => CurrencyEnum)
-  currency!: CurrencyEnum;
+  @Field(() => SharedCurrencyEnum)
+  currency!: SharedCurrencyEnum;
 
   @Field(() => OneAddressResponse)
   shippingAddress!: Address;

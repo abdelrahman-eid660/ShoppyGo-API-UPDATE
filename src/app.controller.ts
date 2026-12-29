@@ -7,7 +7,6 @@ import {
   Req,
   Res,
   UseGuards,
-  UseInterceptors,
 } from '@nestjs/common';
 import { AppService } from './app.service';
 import { S3Service } from './common/service';

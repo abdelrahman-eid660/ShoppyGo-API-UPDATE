@@ -1,7 +1,7 @@
 import { PartialType } from '@nestjs/mapped-types';
 import { CreateOrderDto } from './create-order.dto';
 import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsMongoId, IsNotEmpty, IsNumber, IsOptional, IsString, Min, ValidateIf, ValidateNested } from 'class-validator';
-import { CancelReasonEnum, CashReturnMethodEnum, CurrencyEnum, PaymentMethodEnum, RefundResoneEnum, RefundTypeEnum, RejectionReasonEnum } from 'src/common/enum';
+import { CancelReasonEnum, CashReturnMethodEnum, SharedCurrencyEnum, PaymentMethodEnum, RefundResoneEnum, RefundTypeEnum, RejectionReasonEnum } from 'src/common/enum';
 import { Type } from 'class-transformer';
 import { AddressDTO } from 'src/common/dto';
 import type{ Address, IOrderItem } from 'src/common/interface';
@@ -13,9 +13,9 @@ export class UpdateOrderDto extends PartialType(CreateOrderDto) {
   @IsString()
   @IsNotEmpty()
   couponCode?: string;
-  @IsEnum(CurrencyEnum)
+  @IsEnum(SharedCurrencyEnum)
   @IsOptional()
-  currency?: CurrencyEnum;
+  currency?: SharedCurrencyEnum;
   @IsEnum(PaymentMethodEnum)
   @IsOptional()
   paymentMethod?: PaymentMethodEnum;

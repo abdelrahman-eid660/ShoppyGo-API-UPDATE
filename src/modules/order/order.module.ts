@@ -3,16 +3,17 @@ import { OrderService } from './order.service';
 import { OrderController } from './order.controller';
 import { SharedAuthenticationModule } from 'src/common/modules';
 import { CartModel, CouponModel, FinancialReviewModel, InventoryModel, InventoryMovementModel, OrderModel, PaymentModel, SettingsModel, ShippingZoneModel, WareHouseModel } from 'src/DB/models';
-import { CartRepository, CouponRepository, FinancialReviewRepository, InventoryMovementRepository, InventoryRepository, OrderRepository, PaymentRepository, SettingsRepository, ShippingZoneRepository, WareHouseRepository } from 'src/DB/Repository';
+import { CartRepository, CouponRepository, FinancialReviewRepository, InventoryMovementRepository, InventoryRepository, OrderRepository, PaymentRepository, ProductVariantCostRepository, SettingsRepository, ShippingZoneRepository, WareHouseRepository } from 'src/DB/Repository';
 import { DatabaseService } from 'src/DB/service/database.service';
 import {  AdjustStockService, InventoryMovementService, OrderCleanupService, PaymentService } from 'src/common/service';
 import { OrderResolver } from './order.resolver';
+import { ProductCostModule } from 'src/common/service/productCost';
 
 @Module({
   imports : [
     SharedAuthenticationModule , PaymentModel , WareHouseModel , ShippingZoneModel , CartModel ,
     CouponModel, InventoryModel , InventoryMovementModel , OrderModel ,
-    FinancialReviewModel , SettingsModel 
+    FinancialReviewModel , SettingsModel , ProductCostModule
   ],
   controllers: [OrderController],
   providers: [

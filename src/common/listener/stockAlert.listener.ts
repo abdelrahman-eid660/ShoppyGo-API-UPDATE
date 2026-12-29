@@ -14,7 +14,9 @@ import {
   ReferenceModelEnum,
 } from '../enum';
 import { RealtimeGetway } from 'src/modules/realtime';
-import { FCMRedisService, FCMService } from '../service';
+import { FCMRedisService,
+   FCMService
+   } from '../service';
 
 export interface IStockChangedPayload {
   inventoryId: string;

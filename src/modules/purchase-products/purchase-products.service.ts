@@ -34,7 +34,15 @@ export class PurchaseProductsService {
     ){}
   private async preparePurchaseItems( supplierId: Types.ObjectId,items: PruchaseItemsDTO[]): Promise<{purchaseItems: IPurchaseItems[] , totalCost: number}> {
     const ids = items.map(item => TransformToObjectId(item.productVariantId as unknown as string))
+    console.log({ids});
+    console.log({supplierId});
+    console.log({items});
+    
+    
+    
     const supplierProducts = await this.productSupplierRepository.find({filter : {supplierId , productVariantId : {$in : ids} , isActive : true}})
+    console.log({supplierProducts});
+    
     if (supplierProducts.length !== ids.length) {
       throw new BadRequestException("Supplier does not supply one or more variants");
     }

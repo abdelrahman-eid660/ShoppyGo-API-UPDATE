@@ -10,6 +10,26 @@ export class ProductCostService {
         private readonly baseCurrencyHistoryRepository: BaseCurrencyHistoryRepository,
     ) {}
 
+    async getCostsByVariantIds({variantIds,session}: {variantIds: Types.ObjectId[];session: ClientSession}) {
+        const costs = await this.productVariantCostRepository.find({filter: {productVariantId: { $in: variantIds }},options: { session }});
+        const costMap = new Map(costs.map(cost => [cost.productVariantId.toString(), cost]));
+        const currencies = new Set(costs.map(cost => cost.baseCurrency));
+        if (currencies.size > 1) {
+            throw new ConflictException('Product costs have different base currencies');
+        }
+        for (const variantId of variantIds) {
+            const cost = costMap.get(variantId.toString());
+            if (!cost) {
+                throw new ConflictException(`Product cost not found for variant ${variantId}`);
+            }
+            const averageCost = Number(cost.averageCost.toString());
+            if ( cost.totalQuantity <= 0 || !Number.isFinite(averageCost) || averageCost < 0) {
+                throw new ConflictException(`Invalid product cost for variant ${variantId}`);
+            }
+        }
+        return costMap;
+    }
+
     async addReceivedStockCost({productVariantId,receivedQuantity,unitCost,baseCurrency,session}: {productVariantId: Types.ObjectId;receivedQuantity: number;unitCost: Types.Decimal128;baseCurrency: SharedCurrencyEnum;session: ClientSession}): Promise<void> {
         if (!Number.isInteger(receivedQuantity) || receivedQuantity <= 0) {
           throw new BadRequestException('Received quantity must be a positive integer');

@@ -1,6 +1,6 @@
 import { MongooseModule, Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument, Types } from "mongoose";
-import { CurrencyEnum, PaymentMethodEnum, PaymentStatusEnum, ProviderPaymentEnum } from "src/common/enum";
+import { SharedCurrencyEnum, PaymentMethodEnum, PaymentStatusEnum, ProviderEnum, ProviderPaymentEnum } from "src/common/enum";
 import { IPayment } from "src/common/interface";
 import { Schema as MongooseSchema } from "mongoose";
 export type HPaymentDocument = HydratedDocument<IPayment>
@@ -34,8 +34,8 @@ export class Payment implements Partial<IPayment>{
     provider?: ProviderPaymentEnum ;
     @Prop({ type: String , enum : PaymentStatusEnum , default : PaymentStatusEnum.PENDING})
     status?: PaymentStatusEnum ;
-    @Prop({ type: String , enum : CurrencyEnum , default : CurrencyEnum.EGP})
-    currency?: CurrencyEnum ;
+    @Prop({ type: String , enum : SharedCurrencyEnum , default : SharedCurrencyEnum.EGP})
+    currency?: SharedCurrencyEnum ;
     @Prop({ type: String , enum : PaymentMethodEnum})
     paymentMethodType?: PaymentMethodEnum ;
 

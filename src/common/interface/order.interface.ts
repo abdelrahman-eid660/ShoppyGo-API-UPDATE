@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { Address, IUser } from "./user.interface";
-import {  CancelReasonEnum, CurrencyEnum, OrderStatusEnum, PaymentMethodEnum, PaymentStatusEnum, RefundResoneEnum, RefundTypeEnum } from "../enum";
+import {  CancelReasonEnum, CurrencyEnum, OrderStatusEnum, PaymentMethodEnum, PaymentStatusEnum, RefundResoneEnum, RefundTypeEnum, SharedCurrencyEnum } from "../enum";
 export interface IOrderItem {
   variantId: Types.ObjectId;
   warehouseId: Types.ObjectId;
@@ -11,6 +11,9 @@ export interface IOrderItem {
   requestReturnQuantity?: number;
   refundedQuantity?: number;
   subTotal : number
+  unitCostSnapshot?: Types.Decimal128;
+  totalCostSnapshot?: Types.Decimal128;
+  costCurrencySnapshot?: SharedCurrencyEnum;
 }
 export interface IOrder {
   _id : Types.ObjectId
@@ -32,7 +35,7 @@ export interface IOrder {
 
   paymentStatus: PaymentStatusEnum;
   paymentMethod: PaymentMethodEnum;
-  currency : CurrencyEnum
+  currency : SharedCurrencyEnum
 
   shippingAddress: Address;
 

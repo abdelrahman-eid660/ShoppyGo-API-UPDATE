@@ -5,7 +5,7 @@
 import { InventoryMovementService } from './../../common/service/inventory-movement.service';
 import { PaymentService } from './../../common/service/payment.service';
 import { CouponRepository , SettingsRepository , FinancialReviewRepository , ShippingZoneRepository, OrderRepository , ProductVariantRepository , InventoryRepository , InventoryMovementRepository , CartRepository, WareHouseRepository, PaymentRepository } from './../../DB/Repository';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { AllOrdersDTO, CancelDTO, CreateOrderDto, CreateOrderGQLDTO, GetOrderGQLDTO, RefundArgs, RefundDTO, RefundOrderRequestArgs, RefundOrderRequestDTO, RejectRefundArgs, RejectRefundDTO } from './dto';
 import { HCouponDocument, HOrderDocument, HUserDocument } from 'src/DB/models';
 import { Types } from 'mongoose';
@@ -21,6 +21,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AdjustStockService } from 'src/common/service/product-variant.service';
 import { convertAmountToBaseCurrency } from 'src/common/utils/convert-currency';
 import { IStockChangedPayload } from 'src/common/listener';
+import { ProductCostService } from 'src/common/service/productCost/productCost.service';
 @Injectable()
 export class OrderService {
   constructor(
@@ -40,7 +41,8 @@ export class OrderService {
     private readonly eventEmitter : EventEmitter2,
     private readonly settingsRepository : SettingsRepository,
     private readonly financialReviewRepository : FinancialReviewRepository,
-    private readonly adjustStockService: AdjustStockService,  
+    private readonly adjustStockService: AdjustStockService,
+    private readonly productCostService : ProductCostService  
   ){}
 
   async create({currency , paymentMethod , shippingAddress , couponCode}: CreateOrderGQLDTO , user : HUserDocument) : Promise<IOrder> {
@@ -438,21 +440,22 @@ export class OrderService {
       if (!order) {
         throw new NotFoundException(`Order not found or already confirmed`)
       }
-      const invIds = order.items.map(item => item.variantId)
-      const inventories = await this.inventoryRepository.find({filter : {productVariantId : {$in : invIds}}, options : {session}})
+      const variantIds = [...new Map(order.items.map(item => [item.variantId.toString(),item.variantId,])).values()];
+      const productCosts = await this.productCostService.getCostsByVariantIds({variantIds,session});
+      const inventories = await this.inventoryRepository.find({filter: {$or: order.items.map(item => ({productVariantId: item.variantId,wareHouseId: item.warehouseId}))},options: { session }});
       if (!inventories.length) {
         throw new NotFoundException("Some products not found or out of stock")
       }
       const wareIds = inventories.map(war => war.wareHouseId)
       const warehouses = await this.wareHouseRepository.find({filter : {_id : {$in : wareIds as Types.ObjectId[]}} , options : {session}})
       if (!warehouses.length) throw new NotFoundException("warehouses not found")
-      const inventoryMap = new Map(inventories.map(inv => [inv.productVariantId.toString() , inv]))
+      const inventoryMap = new Map(inventories.map(inv => [`${inv.productVariantId.toString()}_${inv.wareHouseId.toString()}`,inv]));
       const wareHouseMap = new Map(warehouses.map(ware => [ware._id.toString() , ware]))
       const inventoryUpdates = []
       const productVariantUpdates = [];
       const movements : any = []
       for (const item of order.items) {
-        const inventory = inventoryMap.get(item.variantId.toString())
+        const inventory = inventoryMap.get(`${item.variantId.toString()}_${item.warehouseId.toString()}`);
         if(!inventory) throw new NotFoundException(`Inventory not found`)
         const warehouse = wareHouseMap.get(inventory.wareHouseId.toString())
         if(!warehouse) throw new NotFoundException(`Warehouse not found in inventory ${inventory.skuSnapshot}`)
@@ -466,6 +469,18 @@ export class OrderService {
         productVariantUpdates.push(this.adjustStockService.adjustStock({
           productVariantId : item.variantId , quantityChange : item.quantity , type : 'dec'
         }))
+        const productCost = productCosts.get(item.variantId.toString());
+        if (!productCost) {
+          throw new ConflictException(`Product cost not found for variant ${item.variantId}`)
+        }
+        const unitCost = Number(productCost.averageCost.toString());
+        const totalCost = unitCost * item.quantity;
+        if (!Number.isFinite(unitCost) || unitCost < 0 || !Number.isFinite(totalCost)) {
+          throw new ConflictException('Invalid product cost snapshot');
+        }
+        item.unitCostSnapshot = Types.Decimal128.fromString(unitCost.toString());
+        item.totalCostSnapshot = Types.Decimal128.fromString(totalCost.toString());
+        item.costCurrencySnapshot = productCost.baseCurrency;
       }
       
       const updateInventory = await this.inventoryRepository.bulkWrite(inventoryUpdates, { ordered: true, session });
@@ -480,7 +495,7 @@ export class OrderService {
       const updateOrder = await this.orderRepository.findOneAndUpdate({
         filter : {_id : orderId , status : OrderStatusEnum.PENDING , paymentMethod : PaymentMethodEnum.CASH ,
         paymentStatus : PaymentStatusEnum.PENDING},
-        update : {paymentStatus : PaymentStatusEnum.PROCESSING , status : OrderStatusEnum.CONFIRMED , 
+        update : {items: order.items , paymentStatus : PaymentStatusEnum.PROCESSING , status : OrderStatusEnum.CONFIRMED , 
         confirmedAt : new Date() , confirmedBy : user._id},options : {session}
       })
       if (!updateOrder) {
