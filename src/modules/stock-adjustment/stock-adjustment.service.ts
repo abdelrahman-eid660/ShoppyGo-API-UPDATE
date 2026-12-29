@@ -1,10 +1,11 @@
+/* eslint-disable @typescript-eslint/restrict-template-expressions */
 /* eslint-disable @typescript-eslint/no-base-to-string */
 import {InventoryMovementRepository , StockAdjustmentRepository ,WareHouseRepository,InventoryRepository, FinancialReviewRepository, SettingsRepository, ProductVariantRepository  } from './../../DB/Repository';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { HUserDocument } from 'src/DB/models';
 import { CreateStockAdjustmentDto, GetAllStocksDTO, UpdateStockAdjustmentDto } from './dto';
-import { AdjustStockService, InventoryMovementService } from 'src/common/service';
+import { AdjustStockService, InventoryMovementService, ProductCostService } from 'src/common/service';
 import { IPagination, IStockAdjustment, IStockAdjustmentItems } from 'src/common/interface';
 import { TransformToObjectId } from 'src/common/utils/ObjectId';
 import { FinancialCategoryEnum, FinancialSourceEnum, InventoryMovementType, LogActionEnum, ReferenceModelEnum, SharedStatusEnum, SortEnum, StockAdjustmenSortEnum, StockStatusEnum } from 'src/common/enum';
@@ -25,6 +26,7 @@ export class StockAdjustmentService {
     private readonly eventEmitter : EventEmitter2,
     private readonly adjustStockService: AdjustStockService,  
     private readonly productVariantRepository: ProductVariantRepository,  
+    private readonly productCostService: ProductCostService,  
 
   ){}
   async create({items , warehouseId , notes}: CreateStockAdjustmentDto , user : HUserDocument):Promise<IStockAdjustment> {
@@ -196,11 +198,19 @@ export class StockAdjustmentService {
 
       let totalLossAmount : number = 0
       let totalGainAmount : number = 0
-
+      const pendingEvents: {event: string , payload: any}[] = [];
+      
       for (const item of stockAdjustmentExist.items) {
         const inventory = inventoryMap.get(item.productVariantId.toString())
         if (!inventory) {
           throw new NotFoundException(`Inventory record not found for variant: ${item.productVariantId.toString()}`)
+        }
+        const actualDifference = item.countedQuantity - item.expectedQuantity;
+        if (item.difference !== actualDifference) {
+          throw new ConflictException(`Stock adjustment data is inconsistent for variant: ${item.productVariantId}`);
+        }
+        if (item.expectedQuantity !== inventory.quantity) {
+          throw new ConflictException(`Inventory changed after stock adjustment creation for variant: ${item.productVariantId}. Please create a new adjustment.`);
         }
         inventoryUpdates.push(this.inventoryMovementService.buildInventoryUpdate(inventory , item.countedQuantity , user._id))
         inventoryMovementsUpdates.push(this.inventoryMovementService.buildInventoryMovementStockAdjustment({
@@ -213,22 +223,30 @@ export class StockAdjustmentService {
           expected: item.expectedQuantity, counted: item.countedQuantity, difference: item.difference,
           status: item.stockStatus
         });
-        const itemCost = inventory.costPrice || 0
-        if (item.difference < 0) {
+
+        if (item.difference !== 0) {
+          const type = item.difference < 0 ? 'dec' : 'inc';
           const diffQty = Math.abs(item.difference);
-          totalLossAmount += diffQty * itemCost
-          productVariantUpdates.push(this.adjustStockService.adjustStock({
-            productVariantId : item.productVariantId as Types.ObjectId , quantityChange : diffQty , type : 'dec'
-        } ))
-        } else if (item.difference > 0){
-            totalGainAmount += item.difference * itemCost
-            productVariantUpdates.push(this.adjustStockService.adjustStock({
-              productVariantId : item.productVariantId as Types.ObjectId , quantityChange : item.difference , type : 'inc'
-            }))
+
+          const unitCost = await this.productCostService.adjustStockCost({productVariantId: item.productVariantId as Types.ObjectId,quantityChange: diffQty,type,baseCurrency,session});
+          
+          const numericUnitCost = Number(unitCost.toString());
+          if (type === 'inc' && numericUnitCost <= 0) {
+            throw new ConflictException('Cannot approve stock surplus without a valid average cost.');
           }
+          const adjustmentValue = numericUnitCost * diffQty;
+          if (type === 'dec') {
+              totalLossAmount += adjustmentValue;
+          } else {
+              totalGainAmount += adjustmentValue;
+          }
+          productVariantUpdates.push(this.adjustStockService.adjustStock({productVariantId: item.productVariantId as Types.ObjectId,quantityChange: diffQty,type , userId : user._id}),);
+        }
       }
-      const updateInventory = await this.inventoryRepository.bulkWrite(inventoryUpdates , {session , ordered : true})
-      if (!updateInventory) throw new BadRequestException("Failed to execute bulk inventory updates")
+      const inventoryUpdateResult = await this.inventoryRepository.bulkWrite(inventoryUpdates,{ session, ordered: true });
+      if (inventoryUpdateResult.matchedCount !== inventoryUpdates.length) {
+        throw new ConflictException('Some inventory records changed during stock adjustment. Please retry.');
+      }
       const inventoryMovement = await this.inventoryMovementRepository.create({data : inventoryMovementsUpdates , options : {session , ordered : true}})
       if(!inventoryMovement) throw new BadRequestException("Fail to create inventory movement")
       const stockAdjustment = await this.stockAdjustmentRepository.findOneAndUpdate({filter : {_id : stockAdjustmentId , status : SharedStatusEnum.PENDING} , update : {updatedBy : user._id , status : SharedStatusEnum.APPROVED} , options : {session , returnDocument : "after"}})
@@ -243,11 +261,19 @@ export class StockAdjustmentService {
           warehouseId : warehouse._id , notes: `Losses came from ${stockAdjustmentId.toString()} in ${warehouse.name}` 
         },options : {session , ordered : true}})
         if(!financialReview)throw new BadRequestException(`Fail to create financial review for ${stockAdjustment.warehouseNameSnapshot}`)
-        this.eventEmitter.emit('financial.review.created', {
-          financialReviewId: financialReview._id, category: FinancialCategoryEnum.LOSS,
-          source: FinancialSourceEnum.INVENTORY_AUDIT, amount: Number(totalLossAmount.toFixed(2)),
-          currency: baseCurrency, referenceId: stockAdjustment._id,
-          referenceModel: ReferenceModelEnum.STOCK_ADJUSTMENT,warehouseId: warehouse._id,actorId: user._id,
+        pendingEvents.push({
+          event: 'financial.review.created',
+          payload: {
+            financialReviewId: financialReview._id,
+            category: FinancialCategoryEnum.LOSS,
+            source: FinancialSourceEnum.INVENTORY_AUDIT,
+            amount: Number(totalLossAmount.toFixed(2)),
+            currency: baseCurrency,
+            referenceId: stockAdjustment._id,
+            referenceModel: ReferenceModelEnum.STOCK_ADJUSTMENT,
+            warehouseId: warehouse._id,
+            actorId: user._id,
+          },
         });
       }
       if (totalGainAmount > 0) {
@@ -259,18 +285,31 @@ export class StockAdjustmentService {
           },options : {session , ordered : true}
         })
         if(!financialReview)throw new BadRequestException(`Fail to create financial review for ${stockAdjustment.warehouseNameSnapshot}`)
-        this.eventEmitter.emit('financial.review.created', {
-          financialReviewId: financialReview._id,category: FinancialCategoryEnum.REVENUE,
-          source: FinancialSourceEnum.INVENTORY_AUDIT,amount: totalGainAmount,
-          currency: baseCurrency,referenceId: stockAdjustment._id,
-          referenceModel: ReferenceModelEnum.STOCK_ADJUSTMENT,warehouseId: warehouse._id,actorId: user._id,
-        });
+        pendingEvents.push({
+          event: 'financial.review.created',
+          payload: {
+            financialReviewId: financialReview._id,
+            category: FinancialCategoryEnum.LOSS,
+            source: FinancialSourceEnum.INVENTORY_AUDIT,
+            amount: Number(totalLossAmount.toFixed(2)),
+            currency: baseCurrency,
+            referenceId: stockAdjustment._id,
+            referenceModel: ReferenceModelEnum.STOCK_ADJUSTMENT,
+            warehouseId: warehouse._id,
+            actorId: user._id,
+          },
+        })
       }
       if (productVariantUpdates.length > 0) {
-        const updateProductVrainat = await this.productVariantRepository.bulkWrite(productVariantUpdates, { ordered: true, session: session });
-        if(!updateProductVrainat) throw new BadRequestException("Fail to update inventory")
+        const productVariantUpdateResult = await this.productVariantRepository.bulkWrite(productVariantUpdates,{ session, ordered: true });
+        if (productVariantUpdateResult.matchedCount !== productVariantUpdates.length) {
+          throw new ConflictException('Failed to update product variant quantities.');
+        }
       }
       await session.commitTransaction()
+      for (const event of pendingEvents) {
+        this.eventEmitter.emit(event.event, event.payload);
+      }
       this.eventEmitter.emit('audit-log.create',{
         actorId : user._id,
         isSystem : false,
@@ -292,12 +331,15 @@ export class StockAdjustmentService {
       });
       
       return {message : `Stock adjustment approved successful by ${user.firstName} ${user.lastName}`}
-    } catch (error : any) {
-      await session.abortTransaction()
-      throw new BadRequestException(error.message)
-    }finally{
-      await session.endSession()
-    }
+    } catch (error) {
+        if (session.inTransaction()) await session.abortTransaction()
+        if (error instanceof HttpException) {
+          throw error;
+        }
+        throw error;
+    } finally {
+      await session.endSession();
+    } 
   }
   
   async reject(stockAdjustmentId : Types.ObjectId , user : HUserDocument):Promise<string> {

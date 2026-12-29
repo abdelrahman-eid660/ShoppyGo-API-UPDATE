@@ -133,6 +133,8 @@ export enum PermissionEnum {
 
   SETTINGS_UPDATE = 'settings_update',
   SETTINGS_VIEW = 'settings_VIEW',
+
+  REMOVE_BASE_CURRENCY_HISTORY = 'remove_base_currency_history'
 }
 //=================== Roles Permissions ============================
 export const RolePermissions: Record<RoleEnum, PermissionEnum[]> = {

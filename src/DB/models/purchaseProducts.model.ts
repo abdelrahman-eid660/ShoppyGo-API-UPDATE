@@ -19,13 +19,13 @@ export class PurchaseItems implements IPurchaseItems {
     @Prop({type  :Number , required : true , default : 0})
     remainingQuantity! : number
     @Prop({type  :String , enum : SharedCurrencyEnum , required : true})
-    currencySnapshot! : SharedCurrencyEnum
+    purchaseCurrencySnapshot! : SharedCurrencyEnum
     @Prop({type : Types.Decimal128})
-    exchangeRateSnapshot?: Types.Decimal128;
+    exchangeRateToBaseSnapshot?: Types.Decimal128;
     @Prop({type : Types.Decimal128})
     unitCostInBaseCurrencySnapshot?: Types.Decimal128;
     @Prop({ type : String, enum : SharedCurrencyEnum})
-    baseCurrencySnapshot?: SharedCurrencyEnum;
+    baseCurrencyAtConfirmation?: SharedCurrencyEnum;
 }
 export const PruchaseItemsSchema = SchemaFactory.createForClass(PurchaseItems)
 
@@ -60,9 +60,13 @@ export class PurchaseProducts implements Partial<IPurchaseProducts>{
     supplierNameSnapshot!: string;
 
     @Prop({type : Date})
+    confirmedAt?: Date ;
+
+    @Prop({type : Date})
     expectedAt?: Date ;
     @Prop({type : Date})
     receivedAt?: Date ;
+
     @Prop({type : Date})
     createdAt!: Date;
     @Prop({type : Date})

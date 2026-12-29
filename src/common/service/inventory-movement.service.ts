@@ -1,6 +1,7 @@
+/* eslint-disable @typescript-eslint/restrict-template-expressions */
 import { InventoryRepository } from './../../DB/Repository';
 /* eslint-disable @typescript-eslint/no-base-to-string */
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { AnyBulkWriteOperation, ClientSession, Types } from "mongoose";
 import { IInventory, IInventoryMovement, IOrderItem, IStockAdjustmentItems, IWareHouse, IWareHouseTransformItems } from "../interface";
 import { TransformToObjectId } from "../utils/ObjectId";
@@ -50,11 +51,29 @@ export class InventoryMovementService {
         };
     }
 
-    buildInventoryUpdate(inventory: IInventory,quantity: number,userId: Types.ObjectId): AnyBulkWriteOperation {
+    buildInventoryUpdate(inventory: IInventory,quantity: number,userId: Types.ObjectId,): AnyBulkWriteOperation {
+        const reserved = inventory.reserved ?? 0;
+
+        if (!Number.isInteger(quantity) || quantity < 0) {
+            throw new BadRequestException('Inventory quantity must be a non-negative integer');
+        }
+
+        if (quantity < reserved) {
+            throw new ConflictException(`Counted quantity cannot be less than reserved quantity for variant ${inventory.productVariantId}`);
+        }
+
         return {
-            updateOne: { filter: {_id: inventory._id},
-            update: {$set: {quantity,availableQuantity : quantity , updatedBy: userId,lastStockUpdate: new Date()}}
-            }
+            updateOne: {
+                filter: { _id: inventory._id, quantity: inventory.quantity, reserved},
+                update: {
+                    $set: {
+                        quantity,
+                        availableQuantity: quantity - reserved,
+                        updatedBy: userId,
+                        lastStockUpdate: new Date(),
+                    },
+                },
+            },
         };
     }
     
@@ -96,69 +115,58 @@ export class InventoryMovementService {
             }
         }
     }
-
-    buildInventoryUpdateUpsert(item : any , skuSnapshot :string , user : HUserDocument , wareHouseId : Types.ObjectId , costPrice : number): AnyBulkWriteOperation {
-        const receivedQty = item.receivedQuantity
-        const newUnitCost = costPrice
+    
+    buildInventoryUpdateUpsert(item: any,skuSnapshot: string,user: HUserDocument,wareHouseId: Types.ObjectId): AnyBulkWriteOperation {
+        const receivedQty = item.receivedQuantity;
+        const productVariantId = TransformToObjectId(item.productVariantId);
+        if (!Number.isInteger(receivedQty) || receivedQty <= 0) {
+            throw new BadRequestException('Received quantity must be a positive integer');
+        }
         return {
-            updateOne: {
-                filter: {
-                wareHouseId,
-                productVariantId: TransformToObjectId(item.productVariantId),
-            },
-                update : [
+            updateOne: {filter: {wareHouseId, productVariantId},
+                update: [
                     {
-                        $set : {
-                            qtyBefore : {$ifNull : ['$quantity' , 0]},
-                            costBefore : {$ifNull : ['$costPrice' , newUnitCost]},
-
-                            wareHouseId : {$ifNull : ["$wareHouseId" , wareHouseId]},
-                            productVariantId : {
-                                $ifNull : ['$productVariantId' , TransformToObjectId(item.productVariantId)],
+                        $set: {
+                            wareHouseId: {
+                                $ifNull: ['$wareHouseId', { $literal: wareHouseId }],
                             },
-                            createdBy : {$ifNull : ["$createdBy" , user._id]},
-                            updatedBy : user._id, lastStockUpdate : new Date(),
-                            skuSnapshot: { $ifNull: ['$skuSnapshot', skuSnapshot] },
-                            reserved: { $ifNull: ['$reserved', 0] }, sold: { $ifNull: ['$sold', 0] },
-                            lowStockThreshold: { $ifNull: ['$lowStockThreshold', 5] },
+                            productVariantId: {
+                                $ifNull: ['$productVariantId', { $literal: productVariantId }],
+                            },
+                            createdBy: {
+                                $ifNull: ['$createdBy', { $literal: user._id }],
+                            },
+                            updatedBy: { $literal: user._id },
+                            
+                            lastStockUpdate: { $literal: new Date() },
+                        
+                            skuSnapshot: {
+                                $ifNull: ['$skuSnapshot', { $literal: skuSnapshot }],
+                            },
 
-                            quantity : {$add : [{$ifNull : ['$quantity' , 0]} , receivedQty]},
-                            availableQuantity: {$add: [{ $ifNull: ['$availableQuantity', 0] }, receivedQty]},
-                        }
-                    },
-                    {
-                        $set : {
-                            costPrice : {
-                                $cond : {
-                                    if : {$eq : ['$quantity' , 0]},
-                                    then : newUnitCost,
-                                    else :{
-                                        $round:[
-                                            {
-                                                $divide : [ 
-                                                    {
-                                                        $add : [
-                                                            {$multiply : ['$qtyBefore' , '$costBefore']},
-                                                            receivedQty * newUnitCost
-                                                        ],
-                                                    },
-                                                        '$quantity'
-                                                ]
-                                            },
-                                            2
-                                        ],
+                            reserved: { $ifNull: ['$reserved', 0] },
+                            sold: { $ifNull: ['$sold', 0] },
+                            lowStockThreshold: {$ifNull: ['$lowStockThreshold', 5],
+                            },
 
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    {
-                        $unset: ['qtyBefore', 'costBefore']
+                            quantity: {
+                                $add: [
+                                    { $ifNull: ['$quantity', 0] },
+                                    { $literal: receivedQty },
+                                ],
+                            },
+
+                            availableQuantity: {
+                                $add: [
+                                    { $ifNull: ['$availableQuantity', 0] },
+                                    { $literal: receivedQty },
+                                ],
+                            },
+                        },
                     },
                 ],
                 upsert: true,
-            }
+            },
         };
     }
 

@@ -39,6 +39,22 @@ export class ProductVariantService {
     if (!removedImages.length) return;
     await this.s3.deleteAssets({Keys: removedImages.map(Key => ({ Key }))}).catch(err => this.logger.error(err));
   }
+  private async getAvailableQuantities(productVariantIds: Types.ObjectId[]): Promise<{ _id: Types.ObjectId; availableQuantity: number }[]> {
+    return this.inventoryRepository.aggregate([
+        {
+            $match: {
+                productVariantId: { $in: productVariantIds },
+                deletedAt: { $exists: false },
+            },
+        },
+        {
+            $group: {
+                _id: '$productVariantId',
+                availableQuantity: { $sum: '$availableQuantity' },
+            },
+        },
+    ]);
+}
   async create({attributes , images , price , productId , sku}: CreateProductVariantDTO , user : HUserDocument):Promise<IProductVariant> {
     const product = await this.productRepository.findOne({filter : {_id : TransformToObjectId(productId as unknown as string)}})
     if (!product) {
@@ -75,17 +91,21 @@ export class ProductVariantService {
     });
     return productVariant
   }
-  async findAll(query : PaginationDTO):Promise<IPagination<IProductVariant>> {
+  async findAll(query : PaginationDTO):Promise<Omit<IPagination<IProductVariant>, 'docs'> & {docs: (IProductVariant & { availableQuantity: number })[]}> {
     const { page = 1 , limit = 4 , sort = SortEnum.NEWEST , search} = query || {};
     const sortOption = ProductVariantSortEnum[sort] || ProductVariantSortEnum[SortEnum.NEWEST]
-      const productVariants = await this.productVariantRepository.paginate({
-        filter : {...(search ? {$or : [
-        {sku : new RegExp(search , 'i')},
-        {slug : new RegExp(search , 'i')},
-          ]} : {}), deletedAt : {$exists : false}}
-        , page , limit , sort : sortOption
-        })
-    return productVariants
+    const productVariants = await this.productVariantRepository.paginate({
+      filter : {...(search ? {$or : [
+      {sku : new RegExp(search , 'i')},
+      {slug : new RegExp(search , 'i')},
+        ]} : {}), deletedAt : {$exists : false}}
+      , page , limit , sort : sortOption
+    })
+    const variantIds = productVariants.docs.map(item => item._id)
+    const availableQWuantities = await this.getAvailableQuantities(variantIds)
+    const quantityMap = new Map(availableQWuantities.map(item => [item._id.toString() , item.availableQuantity]))
+    const docs = productVariants.docs.map(item => ({...item.toObject(), availableQuantity: quantityMap.get(item._id.toString()) ?? 0}));
+    return {...productVariants,docs};
   }
   async findAllArchive(query : PaginationDTO):Promise<IPagination<IProductVariant>> {
     const { page = 1 , limit = 4 , sort = SortEnum.NEWEST , search} = query || {};

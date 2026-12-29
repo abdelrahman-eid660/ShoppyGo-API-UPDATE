@@ -39,7 +39,7 @@ export interface IProductVariant {
   reviewCount?: number;
 
   isPublished: boolean;
-  isDefualt?: boolean;
+  isDefault?: boolean;
 }
 export interface IProduct {
   _id : Types.ObjectId

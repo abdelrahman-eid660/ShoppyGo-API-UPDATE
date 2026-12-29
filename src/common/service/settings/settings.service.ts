@@ -27,11 +27,11 @@ export class MainSettingsService{
     async addSubCurrency({newCurrency , currentSettings}:{newCurrency : string , currentSettings : HSettingsDocument}){
         try {
             const resualt = await firstValueFrom(this.httpService.get(`${this.exchangeRateAPI}/${currentSettings.baseCurrency}`))
-            const rate = resualt.data?.rates?.[newCurrency]
+            const rate = Number(resualt.data?.rates?.[newCurrency])
             if (!rate) {
-                throw new BadRequestException(`This currency not supported`)
+                throw new BadRequestException(`Exchange rate for ${newCurrency} is invalid or unsupported`)
             }
-            const exchangeRate = Number((1/rate).toFixed(2))
+            const exchangeRate = 1/rate
             return exchangeRate
         } catch (error) {
             throw new BadRequestException("Fail to connect with exchangeRate api.")

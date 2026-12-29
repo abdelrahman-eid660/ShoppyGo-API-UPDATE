@@ -1,7 +1,7 @@
 import { applyDecorators, UseGuards } from '@nestjs/common';
 import { TokenTypeDecorator } from './tokenType.decorator';
-import { PermissionEnum, RoleEnum, RolePermissions, TokenTypeEnum } from '../enum';
-import { PermissionsDecorator, RolesDecorator } from './roles.decorator';
+import { RoleEnum, TokenTypeEnum } from '../enum';
+import { RolesDecorator } from './roles.decorator';
 import { AuthenticationGuard, AuthorizationGuard } from '../guard';
 import { Public } from './public.decorator';
 

@@ -22,7 +22,7 @@ export class ProductVariantController {
   @Auth({roles : [RoleEnum.ADMIN , RoleEnum.SUPERADMIN , RoleEnum.SUPERVISOR]})
   @PermissionsDecorator(PermissionEnum.PRODUCT_VIEW)
   @Get()
-  async findAll(@Query()  query : PaginationDTO):Promise<IPagination<IProductVariant>> {
+  async findAll(@Query()  query : PaginationDTO):Promise<Omit<IPagination<IProductVariant>, 'docs'> & {docs: (IProductVariant & { availableQuantity: number })[];}> {
     return await this.ProductVariantService.findAll(query);
   }
 

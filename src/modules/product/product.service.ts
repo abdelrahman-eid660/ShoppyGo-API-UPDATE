@@ -3,7 +3,6 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { CacheService, S3Service } from 'src/common/service';
 import { ProductRepository, CategoryRepository , BrandRepository, ProductVariantRepository, ReviewRepository, WishlistRepository } from 'src/DB/Repository';
 import { HUserDocument } from 'src/DB/models';
-import { TransformToObjectId } from 'src/common/utils/ObjectId';
 import { IPagination, IProduct, IProductVariant } from 'src/common/interface';
 import { PaginationDTO, ProductDto } from 'src/common/dto';
 import { CacheKeyEnum, LogActionEnum, ProductSortEnum, ReferenceModelEnum, RoleEnum, SortEnum } from 'src/common/enum';
@@ -84,12 +83,10 @@ export class ProductService {
     const session = await this.databaseService.startSession()
     try {
       session.startTransaction()
-      const [brand, category] = await Promise.all([
-        this.brandRepository.findOne({ filter: { _id: data.brandId } , options :{session} }),
-        this.categoryRepository.findOne({ filter: { _id: data.categoryId },options:{session} }),
-      ]);
-      if (!brand) throw new NotFoundException("Brand not found");
+      const category = await this.categoryRepository.findOne({ filter: { _id: data.categoryId },options:{session} })
       if (!category) throw new NotFoundException("Category not found");
+      const brand = await this.brandRepository.findOne({ filter: { _id: data.brandId } , options :{session} })
+      if (!brand) throw new NotFoundException("Brand not found");
       const productExist = await this.productRepository.findOne({ filter: {title : data.title , brandId : data.brandId , categoryId : data.categoryId , paranoid : false},options:{session}});
       if (productExist) throw new ConflictException("Product already exists")
       const product = await this.productRepository.createOne({data : {...data, brandId : data.brandId , categoryId : data.categoryId , createdBy : user._id},options:{session , ordered:true}})
@@ -98,7 +95,8 @@ export class ProductService {
         throw new BadRequestException("Fail to crate this product")
       }
       const sku = `${product.title.toUpperCase()}-${randomUUID().slice(0, 4)}`
-      const productVariant = await this.productVariantRepository.createOne({data : {productId : product._id , categoryId : product.categoryId , brandId : product.brandId , images : [...product.gallery , product.image] , attributes : product.attributes , createdBy : user._id , description : product.description , price : product.basePrice , sku , isDefualt : true },options:{session}})
+      const images = [...(Array.isArray(product.gallery) ? product.gallery : []), product.image ];
+      const productVariant = await this.productVariantRepository.createOne({data : {productId : product._id , categoryId : product.categoryId , brandId : product.brandId , images , attributes : product.attributes , createdBy : user._id , description : product.description , price : product.basePrice , sku , isDefault : true },options:{session}})
       if (!productVariant) {
         throw new BadRequestException(`Fail to create variant from this product ${product.title}`)
       }

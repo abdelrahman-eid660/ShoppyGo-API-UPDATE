@@ -12,11 +12,11 @@ export class IPurchaseItems {
   receivedQuantity!: number;
   costPrice!: number;
   skuSnapshot!: string;
-  currencySnapshot!: SharedCurrencyEnum;
   
-  exchangeRateSnapshot?: Types.Decimal128;
+  purchaseCurrencySnapshot!: SharedCurrencyEnum;
+  exchangeRateToBaseSnapshot?: Types.Decimal128;
   unitCostInBaseCurrencySnapshot?: Types.Decimal128;
-  baseCurrencySnapshot?: SharedCurrencyEnum;
+  baseCurrencyAtConfirmation?: SharedCurrencyEnum;
 }
 export interface IPurchaseProducts {
   _id: Types.ObjectId;
@@ -35,6 +35,7 @@ export interface IPurchaseProducts {
 
   expectedAt?: Date;
   receivedAt?: Date;
+  confirmedAt?: Date;
 
   createdAt: Date;
   updatedAt: Date;

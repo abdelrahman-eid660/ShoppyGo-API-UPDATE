@@ -47,9 +47,6 @@ export class PurchaseItemsResponse implements Partial<IPurchaseItems> {
   @Field(() => Float, { nullable: true })
   costPrice?: number;
 
-  @Field(() => SharedCurrencyEnum, { nullable: true })
-  currencySnapshot?: SharedCurrencyEnum;
-
   @Field(() => Int, { nullable: true })
   orderedQuantity?: number;
 
@@ -64,6 +61,16 @@ export class PurchaseItemsResponse implements Partial<IPurchaseItems> {
 
   @Field(() => String, { nullable: true })
   skuSnapshot?: string;
+  
+  @Field(() => SharedCurrencyEnum, { nullable: true })
+  purchaseCurrencySnapshot?: SharedCurrencyEnum;
+  @Field(() => SharedCurrencyEnum, { nullable: true })
+  baseCurrencyAtConfirmation?: SharedCurrencyEnum;
+  @Field(() => Float, { nullable: true })
+  exchangeRateToBaseSnapshot?: Types.Decimal128;
+  @Field(() => Float, { nullable: true })
+  unitCostInBaseCurrencySnapshot?: Types.Decimal128;
+
 }
 @ObjectType()
 export class OnePurchaseProductResponse
@@ -95,6 +102,9 @@ export class OnePurchaseProductResponse
 
   @Field(() => OneUserResponse, { nullable: true })
   updatedBy?: Types.ObjectId | IUser;
+
+  @Field(() => String, { nullable: true })
+  confirmedAt?: Date;
 
   @Field(() => String, { nullable: true })
   expectedAt?: Date;

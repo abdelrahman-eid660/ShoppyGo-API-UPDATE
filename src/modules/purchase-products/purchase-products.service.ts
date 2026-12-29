@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unsafe-enum-comparison */
 /* eslint-disable @typescript-eslint/no-base-to-string */
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { HUserDocument } from 'src/DB/models';
 import {  Types } from 'mongoose';
-import { WareHouseRepository  , ProductVariantRepository , FinancialReviewRepository , SettingsRepository, PurchaseProductsRepository , InventoryRepository , ProductSupplierRepository  , SupplierRepository, InventoryMovementRepository } from 'src/DB/Repository';
+import { WareHouseRepository  , ProductVariantRepository , FinancialReviewRepository , SettingsRepository, PurchaseProductsRepository , InventoryRepository , ProductSupplierRepository  , SupplierRepository, InventoryMovementRepository, BaseCurrencyHistoryRepository } from 'src/DB/Repository';
 import {IFinancialReview, IInventoryMovement, IPagination, IPurchaseItems, IPurchaseProducts } from 'src/common/interface';
 import { TransformToObjectId } from 'src/common/utils/ObjectId';
 import { PurchaseProductSortEnum, SortEnum, PurchaseProcessStatusEnum, ReferenceModelEnum, InventoryMovementType, LogActionEnum, FinancialCategoryEnum, FinancialSourceEnum } from 'src/common/enum';
@@ -30,6 +30,7 @@ export class PurchaseProductsService {
       private readonly eventEmitter: EventEmitter2,  
       private readonly productVariantRepository: ProductVariantRepository,  
       private readonly adjustStockService: AdjustStockService,  
+      private readonly baseCurrencyHistoryRepository : BaseCurrencyHistoryRepository
     ){}
   private async preparePurchaseItems( supplierId: Types.ObjectId,items: PruchaseItemsDTO[]): Promise<{purchaseItems: IPurchaseItems[] , totalCost: number}> {
     const ids = items.map(item => TransformToObjectId(item.productVariantId as unknown as string))
@@ -51,15 +52,15 @@ export class PurchaseProductsService {
         throw new BadRequestException(`${supplier.variantTitleSnapshot} minimum quantity is ${supplier.minOrderQuantity}`);
       }
       const costPrice = supplier.costPrice;
-      const currencySnapshot = supplier.currency;
+      const purchaseCurrencySnapshot = supplier.currency;
       let totalItemInBaseCurrency = item.orderedQuantity * costPrice;
-      if (baseCurrency !== currencySnapshot) {
-        const rate = settings.currencies.find(c => c.code === currencySnapshot)
-        if(!rate || rate.exchangeRate <= 0) throw new NotFoundException(`System does not support exchange rate for currency: ${currencySnapshot}`)
-        totalItemInBaseCurrency = totalItemInBaseCurrency / rate.exchangeRate
+      if (baseCurrency !== purchaseCurrencySnapshot) {
+        const rate = settings.currencies.find(c => c.code === purchaseCurrencySnapshot)
+        if(!rate || rate.exchangeRate <= 0) throw new NotFoundException(`System does not support exchange rate for currency: ${purchaseCurrencySnapshot}`)
+        totalItemInBaseCurrency = totalItemInBaseCurrency * rate.exchangeRate
       }
       totalCost += totalItemInBaseCurrency
-      return {...item , currencySnapshot , remainingQuantity : item.orderedQuantity , receivedQuantity : 0 , skuSnapshot :  supplier.variantTitleSnapshot as string, productVariantId : TransformToObjectId(item.productVariantId as unknown as string) , costPrice}
+      return {...item , purchaseCurrencySnapshot , remainingQuantity : item.orderedQuantity , receivedQuantity : 0 , skuSnapshot :  supplier.variantTitleSnapshot as string, productVariantId : TransformToObjectId(item.productVariantId as unknown as string) , costPrice}
     })
     totalCost = Number(totalCost.toFixed(2))
     return {purchaseItems , totalCost}
@@ -95,61 +96,76 @@ export class PurchaseProductsService {
     });
     return purchaseProduct
   }
-  async confirmProcess(purchaseProductId: Types.ObjectId, user: HUserDocument): Promise<IPurchaseProducts> {
+  async confirmProcess(purchaseProductId: Types.ObjectId,user: HUserDocument,): Promise<IPurchaseProducts> {
     const session = await this.dataBaseService.startSession();
     try {
       session.startTransaction();
-      const purchaseProductsExists = await this.purchaseProductsRepository.findOne({filter: { _id: purchaseProductId, status: PurchaseProcessStatusEnum.PENDING }, options: { session }});
+      const purchaseProductsExists = await this.purchaseProductsRepository.findOne({filter: {_id: purchaseProductId,status: PurchaseProcessStatusEnum.PENDING},options: { session }});
       if (!purchaseProductsExists) {
-        throw new NotFoundException("Purchase process not found or already processed");
+        throw new NotFoundException('Purchase process not found or already processed');
       }
-      const settings = await this.settingsRepository.findOne({ filter: {}, options: { session } });
-      if (!settings) throw new NotFoundException(`System settings not found`);
-      const updatedItems : IPurchaseItems[] = []
-      let totalCost : number = 0
+      const settings = await this.settingsRepository.findOne({filter: {}, options: { session }});
+      if (!settings) {
+        throw new NotFoundException('System settings not found');
+      }
+      const updatedItems: IPurchaseItems[] = [];
+      let totalCost = 0;
       for (const item of purchaseProductsExists.items) {
-        const currencyRate = item.currencySnapshot === settings.baseCurrency ? 1 : settings.currencies?.find(c => c.code === item.currencySnapshot)?.exchangeRate
+        const currencyRate = item.purchaseCurrencySnapshot === settings.baseCurrency ? 1 : settings.currencies?.find((c) => c.code === item.purchaseCurrencySnapshot)?.exchangeRate;
         if (currencyRate === undefined || currencyRate <= 0) {
-          throw new NotFoundException(`Exchange rate not found for currency ${item.currencySnapshot}`)
+          throw new NotFoundException(`Exchange rate not found for currency ${item.purchaseCurrencySnapshot}`);
         }
-        const unitCostInBase = convertAmountToBaseCurrency(item.costPrice , item.currencySnapshot , settings)
-        totalCost += unitCostInBase * item.orderedQuantity
+
+        const unitCostInBase = convertAmountToBaseCurrency(item.costPrice,item.purchaseCurrencySnapshot,settings);
+        if (!Number.isFinite(unitCostInBase)) {
+          throw new BadRequestException(`Invalid converted cost for variant ${item.productVariantId.toString()}`);
+        }
+
+        totalCost += unitCostInBase * item.orderedQuantity;
         const plainItem = typeof (item as any).toObject === 'function' ? (item as any).toObject() : item;
-        updatedItems.push({...plainItem , 
-          exchangeRateSnapshot : Types.Decimal128.fromString(currencyRate.toString()) ,
-          unitCostInBaseCurrencySnapshot : Types.Decimal128.fromString(unitCostInBase.toString()) ,
-          baseCurrencySnapshot : settings.baseCurrency
-        })
+
+        updatedItems.push({ ...plainItem, exchangeRateSnapshot: Types.Decimal128.fromString(currencyRate.toString()),
+          unitCostInBaseCurrencySnapshot: Types.Decimal128.fromString(unitCostInBase.toFixed(6)),
+          baseCurrencySnapshot: settings.baseCurrency,
+          baseCurrencyAtConfirmation: settings.baseCurrency,
+        });
       }
-      totalCost = Number(totalCost.toFixed(2))
-      console.log({updatedItems});
+      totalCost = Number(totalCost.toFixed(2));
       const confirmProcess = await this.purchaseProductsRepository.findOneAndUpdate({
-        filter: { _id: purchaseProductId, status: PurchaseProcessStatusEnum.PENDING },
-        update: { status: PurchaseProcessStatusEnum.ORDERED , totalCost , items : updatedItems }, options: { session , returnDocument : "after" }});
+        filter: {  _id: purchaseProductId,  status: PurchaseProcessStatusEnum.PENDING,},
+        update: {status: PurchaseProcessStatusEnum.ORDERED,confirmedAt: new Date(),updatedBy: user._id,totalCost,items: updatedItems},
+        options: { session, returnDocument: 'after' },
+      });
       if (!confirmProcess) {
-        throw new NotFoundException("Fail to confirm this process");
+        throw new NotFoundException('Fail to confirm this process');
       }
       await session.commitTransaction();
       this.eventEmitter.emit('audit-log.create', {
-        actorId: user._id, action: LogActionEnum.PURCHASE_PRODUCTS_CONFIRM,
-        referenceId: purchaseProductId, referenceModel: ReferenceModelEnum.PURCHASE_PRODUCTS,
+        actorId: user._id,
+        action: LogActionEnum.PURCHASE_PRODUCTS_CONFIRM,
+        referenceId: purchaseProductId,
+        referenceModel: ReferenceModelEnum.PURCHASE_PRODUCTS,
         metadata: {
           status: PurchaseProcessStatusEnum.ORDERED,
           supplierName: confirmProcess.supplierNameSnapshot,
           totalCost,
-          currency: settings.baseCurrency
-        }
+          currency: settings.baseCurrency,
+        },
       });
+
       this.eventEmitter.emit('purchase.confirmed', {
         purchaseProductId: confirmProcess._id,
         supplierNameSnapshot: confirmProcess.supplierNameSnapshot,
         confirmedBy: user._id,
         totalCost,
       });
+
       return confirmProcess;
-    } catch (error: any) {
-      await session.abortTransaction();
-      throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      if (session.inTransaction()) {
+        await session.abortTransaction();
+      }
+      throw error;
     } finally {
       await session.endSession();
     }
@@ -211,14 +227,19 @@ export class PurchaseProductsService {
           if (currentReceivedItem.receivedQuantity > purchaseItem.remainingQuantity) {
             throw new BadRequestException(`Received quantity for variant ${variantIdStr} exceeds remaining quantity.`);
           }
-          const costInBaseCurrency = convertAmountToBaseCurrency(purchaseItem.costPrice,purchaseItem.currencySnapshot,settings);
-          actualReceivedCost += costInBaseCurrency * currentReceivedItem.receivedQuantity
+          const historicalBaseCurrency = purchaseItem.baseCurrencyAtConfirmation ?? purchaseItem.purchaseCurrencySnapshot ?? settings.baseCurrency;
+          if ( !purchaseItem.unitCostInBaseCurrencySnapshot || !historicalBaseCurrency || !purchaseProcess.confirmedAt) {
+            throw new ConflictException(`Missing currency snapshot for purchase variant ${variantIdStr}`)
+          }
+          const costInBaseCurrency = await this.ProductCostService.convertHistoricalCostToCurrentBaseCurrency({amount: purchaseItem.unitCostInBaseCurrencySnapshot,historicalBaseCurrency,currentBaseCurrency: settings.baseCurrency,confirmedAt: purchaseProcess.confirmedAt,session});
+          actualReceivedCost += Number(costInBaseCurrency.toString()) * currentReceivedItem.receivedQuantity;
+          await this.ProductCostService.addReceivedStockCost({productVariantId: purchaseItem.productVariantId as Types.ObjectId,receivedQuantity: currentReceivedItem.receivedQuantity,unitCost: costInBaseCurrency,baseCurrency: settings.baseCurrency,session,});
           const newRemainingQuantity = purchaseItem.remainingQuantity - currentReceivedItem.receivedQuantity;
           const totalReceivedQuantity = (purchaseItem.receivedQuantity || 0) + currentReceivedItem.receivedQuantity;
           updateditems.push({...purchaseItem,receivedQuantity: totalReceivedQuantity,remainingQuantity: newRemainingQuantity});
           updatedVariants.push(this.adjustStockService.adjustStock({
             productVariantId : purchaseItem.productVariantId as Types.ObjectId , 
-            quantityChange : currentReceivedItem.receivedQuantity,type : 'inc'
+            quantityChange : currentReceivedItem.receivedQuantity,type : 'inc',userId : user._id
           }))
           if (newRemainingQuantity > 0) {
             isAllReceived = false;
@@ -235,7 +256,7 @@ export class PurchaseProductsService {
         const inventoryUpdates = receivedItems.map(item => {
          return this.inventoryMovementService.buildInventoryUpdateUpsert(
           item , purchaseMap.get(item.productVariantId.toString())?.skuSnapshot as string ,
-          user , warehouse._id , item.costPriceInBaseCurrency
+          user , warehouse._id
         )
         })
         await this.inventoryRepository.bulkWrite(inventoryUpdates , {session , ordered : true})

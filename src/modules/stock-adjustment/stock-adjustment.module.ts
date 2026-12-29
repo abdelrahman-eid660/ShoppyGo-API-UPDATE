@@ -3,17 +3,21 @@ import { StockAdjustmentService } from './stock-adjustment.service';
 import { StockAdjustmentController } from './stock-adjustment.controller';
 import { SharedAuthenticationModule } from 'src/common/modules';
 import {
+  BaseCurrencyHistoryModel,
   FinancialReviewModel,
   InventoryModel,
   InventoryMovementModel,
+  ProductVariantCostModel,
   SettingsModel,
   StockAdjustmentModel,
   WareHouseModel,
 } from 'src/DB/models';
 import {
+  BaseCurrencyHistoryRepository,
   FinancialReviewRepository,
   InventoryMovementRepository,
   InventoryRepository,
+  ProductVariantCostRepository,
   SettingsRepository,
   StockAdjustmentRepository,
   WareHouseRepository,
@@ -23,6 +27,7 @@ import { DataBaseModule } from 'src/DB/service';
 import {
   AdjustStockService,
   InventoryMovementService,
+  ProductCostService,
 } from 'src/common/service';
 import { StockAdjustmentResolver } from './stock-adjustment.resolver';
 
@@ -36,6 +41,8 @@ import { StockAdjustmentResolver } from './stock-adjustment.resolver';
     WareHouseModel,
     DataBaseModule,
     SettingsModel,
+    BaseCurrencyHistoryModel,
+    ProductVariantCostModel,
   ],
   controllers: [StockAdjustmentController],
   providers: [
@@ -49,8 +56,11 @@ import { StockAdjustmentResolver } from './stock-adjustment.resolver';
     SettingsRepository,
     DatabaseService,
     AdjustStockService,
-    StockAdjustmentResolver
+    StockAdjustmentResolver,
+    ProductCostService,
+    ProductVariantCostRepository,
+    BaseCurrencyHistoryRepository,
   ],
-  exports : [StockAdjustmentService]
+  exports: [StockAdjustmentService],
 })
 export class StockAdjustmentModule {}

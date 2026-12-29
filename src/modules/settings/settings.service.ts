@@ -4,11 +4,13 @@ import { SettingsRepository , BaseCurrencyHistoryRepository } from './../../DB/R
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { HUserDocument } from 'src/DB/models';
 import { AddSubCurrencyDTO, ChangeBaseCurrencyDTO, ChangeLogoDTO, ChangeProjectNameDTO, ChangeReturnPolicyDaysDTO, RemoveSubCurrencyDTO } from './dto';
-import { CacheKeyEnum, CurrencyEnum, LogActionEnum, ReferenceModelEnum } from 'src/common/enum';
+import { CacheKeyEnum, CurrencyEnum, LogActionEnum, ReferenceModelEnum, SharedCurrencyEnum } from 'src/common/enum';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { CacheService, S3Service } from 'src/common/service';
+import { CacheService, ProductCostService, S3Service } from 'src/common/service';
 import { MainSettingsService } from 'src/common/service';
 import { ICurrencyItem, ISettings } from 'src/common/interface';
+import { Types } from 'mongoose';
+import { DatabaseService } from 'src/DB/service/database.service';
 
 @Injectable()
 export class SettingsService implements OnApplicationBootstrap {
@@ -21,6 +23,9 @@ export class SettingsService implements OnApplicationBootstrap {
     private readonly s3 : S3Service,
     private readonly mainSettingsService : MainSettingsService,
     private readonly redis : CacheService,
+    private readonly baseCurrencyHistoryRepository : BaseCurrencyHistoryRepository,
+    private readonly dataBaseService : DatabaseService,
+    private readonly productCostService : ProductCostService
   ){
     this.projectName = this.configService.get<string>('APPLICATION_NAME')!
   }
@@ -114,49 +119,70 @@ export class SettingsService implements OnApplicationBootstrap {
   }
 
   async changeBaseCurrency({ baseCurrency }: ChangeBaseCurrencyDTO, user : HUserDocument): Promise<ISettings> {
-    const baseCurrencyExsits = await this.settingsRepository.findOne({filter : {baseCurrency}})
-    if(baseCurrencyExsits) throw new ConflictException(`${baseCurrency} already applied`)
-    const settings = await this.settingsRepository.findOne({ filter: {} });
-    if (!settings) throw new NotFoundException("Settings not exists");
-    
+    const currentSettings  = await this.settingsRepository.findOne({filter : {}})
+    if (!currentSettings) throw new NotFoundException("Settings not exists");
+    if(currentSettings.baseCurrency === baseCurrency ) throw new ConflictException(`${baseCurrency} already applied`)
+
     const newRates = await this.mainSettingsService.changeBaseCurrency({ newCurrency: baseCurrency });
+    const oldBaseRate = Number(newRates[currentSettings.baseCurrency]);
+    if (!Number.isFinite(oldBaseRate) || oldBaseRate <= 0) {
+      throw new BadRequestException(`Invalid exchange rate for ${currentSettings.baseCurrency}`);
+    }
+    const conversionRate = Types.Decimal128.fromString((1 / oldBaseRate).toString());
     const updatedCurrencies: ICurrencyItem[] = [];
-    const oldBaseRate = newRates[settings.baseCurrency];
-    if (oldBaseRate) {
-      updatedCurrencies.push({
-        code: settings.baseCurrency,
-        name: "Old Main Currency",
-        exchangeRate: Number(oldBaseRate.toFixed(2)),
-        updatedAt: new Date()
-      });
-    }
-    for (const currency of settings.currencies) {
+    const addCurrencyRate = (code: SharedCurrencyEnum,name: string) => {
+      const apiRate = Number(newRates[code]);
+      if (!Number.isFinite(apiRate) || apiRate <= 0) {
+        throw new BadRequestException(`Invalid or unsupported exchange rate for ${code}`);
+      }
+      updatedCurrencies.push({ code,name, exchangeRate: 1 / apiRate, updatedAt: new Date()});
+    };
+
+    addCurrencyRate(currentSettings.baseCurrency,'Old Main Currency');
+
+    for (const currency of currentSettings.currencies) {
       if (currency.code === baseCurrency) continue;
-      const rate = newRates[currency.code];
-      if (rate) {
-        updatedCurrencies.push({ code: currency.code, name: currency.name, exchangeRate: Number(rate.toFixed(2)),updatedAt: new Date()});
-      } else {
-        throw new BadRequestException(`This currency don't support ${currency.code} rate`)
-      }
+      addCurrencyRate(currency.code as SharedCurrencyEnum, currency.name ?? currency.code);
     }
-    const editCurrencies = await this.settingsRepository.findOneAndUpdate({filter: {},
-      update: { $set: { baseCurrency, currencies: updatedCurrencies,updatedBy: user._id}},
-      options: { returnDocument: "before" }
-    });
-    if (!editCurrencies) throw new NotFoundException("Settings not exists");
-    await this.redis.clearCacheKey({key : CacheKeyEnum.SETTINGS , isPublic : true})
-    this.eventEmitter.emit('audit-log.create', {
-      actorId: user._id,action: LogActionEnum.SETTINGS_UPDATE,
-      referenceId: settings._id,referenceModel: ReferenceModelEnum.SETTINGS,
-      metadata: {
-        baseCurrencyBefore: editCurrencies.baseCurrency,baseCurrencyAfter: baseCurrency
+    const session = await this.dataBaseService.startSession()
+    try {
+      session.startTransaction()
+      await this.productCostService.revalueAllProductCosts({oldBaseCurrency : currentSettings.baseCurrency , newBaseCurrency : baseCurrency , conversionRate , session})
+      const currencyHistory = await this.baseCurrencyHistoryRepository.createOne({data : {
+        oldBaseCurrency : currentSettings.baseCurrency, newBaseCurrency : baseCurrency, conversionRate , changedBy : user._id
+      },options : {session}})
+      const editCurrencies = await this.settingsRepository.findOneAndUpdate({filter: {_id : currentSettings._id , baseCurrency : currentSettings.baseCurrency},
+        update: { $set: { baseCurrency, currencies: updatedCurrencies,updatedBy: user._id}},
+        options: { returnDocument: "before" , session }
+      });
+      if (!editCurrencies) throw new ConflictException("Base currency has been changed by another operation. Please retry.");
+      await session.commitTransaction()
+      await this.redis.clearCacheKey({key : CacheKeyEnum.SETTINGS , isPublic : true})
+      this.eventEmitter.emit('audit-log.create', {
+        actorId: user._id,action: LogActionEnum.SETTINGS_UPDATE,
+        referenceId: currentSettings._id,referenceModel: ReferenceModelEnum.SETTINGS,
+        metadata: {
+          baseCurrencyBefore: editCurrencies.baseCurrency,baseCurrencyAfter: baseCurrency
+        }
+      });
+      this.eventEmitter.emit('settings.base_currency.changed', {
+        settingsId: currentSettings._id,baseCurrencyBefore: editCurrencies.baseCurrency,
+        baseCurrencyAfter: baseCurrency,actorId: user._id,
+      });
+      const updatedSettings = await this.settingsRepository.findOne({filter: { _id: currentSettings._id }})
+      if (!updatedSettings) {
+        throw new NotFoundException("Settings not exists");
       }
-    });
-    this.eventEmitter.emit('settings.base_currency.changed', {
-      settingsId: settings._id,baseCurrencyBefore: editCurrencies.baseCurrency,
-      baseCurrencyAfter: baseCurrency,actorId: user._id,
-    });
-    return editCurrencies;
+      return updatedSettings;
+    } catch (error: unknown) {
+      if (session.inTransaction()) {
+        await session.abortTransaction();
+      } 
+      throw error
+    }
+    finally{
+      await session.endSession()
+    }
   }
 
   async addSubCurrency({code , name}: AddSubCurrencyDTO , user : HUserDocument): Promise<ISettings> {

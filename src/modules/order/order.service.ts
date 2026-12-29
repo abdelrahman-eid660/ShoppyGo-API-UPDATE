@@ -967,8 +967,7 @@ export class OrderService {
         }))
 
         productVariantUpdates.push(this.adjustStockService.adjustStock({
-        productVariantId : item.variantId , quantityChange : qtyToReturn , type : 'inc'
-        }))
+        productVariantId : item.variantId , quantityChange : qtyToReturn , type : 'inc',userId : user._id        }))
         const previousAvailable = inventory.availableQuantity;
         const newAvailable = previousAvailable + qtyToReturn;
         stockChangePayloads.push({

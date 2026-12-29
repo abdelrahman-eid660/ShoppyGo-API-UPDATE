@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PurchaseProductsService } from './purchase-products.service';
 import { PurchaseProductsController } from './purchase-products.controller';
 import {
+  BaseCurrencyHistoryModel,
   FinancialReviewModel,
   InventoryModel,
   InventoryMovementModel,
@@ -22,6 +23,7 @@ import {
   SupplierRepository,
   WareHouseRepository,
   ProductVariantCostRepository,
+  BaseCurrencyHistoryRepository,
 } from 'src/DB/Repository';
 import { SharedAuthenticationModule } from 'src/common/modules';
 import { DataBaseModule } from 'src/DB/service';
@@ -45,6 +47,7 @@ import { PurchaseProductsResolver } from './purchase-products.resolver';
     SettingsModel,
     ProductVariantCostModel,
     DataBaseModule,
+    BaseCurrencyHistoryModel
   ],
   controllers: [PurchaseProductsController],
   providers: [
@@ -62,6 +65,7 @@ import { PurchaseProductsResolver } from './purchase-products.resolver';
     AdjustStockService,
     ProductCostService,
     PurchaseProductsResolver,
+    BaseCurrencyHistoryRepository
   ],
   exports: [PurchaseProductsService],
 })

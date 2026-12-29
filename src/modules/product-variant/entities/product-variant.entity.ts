@@ -9,7 +9,7 @@ import { OneUserResponse } from 'src/modules/user/entity';
 @ObjectType()
 export class PaginationProductVariantsResponse {
     @Field(()=>[OneProductVariantsResponse])
-    docs!: IProductVariant[];
+    docs!: OneProductVariantsResponse[];
     @Field(()=> PaginationInfo)
     pagination!: {
         currentPage?: number | undefined;
@@ -59,6 +59,8 @@ export class OneProductVariantsResponse implements Partial<IProductVariant>{
 
     @Field(()=> Float , {nullable : true} )
     price?: number;
+    @Field(()=> Int , {nullable : true} )
+    availableQuantity?: number;
 
     @Field(()=> [OneProductAttributeResponse] , {nullable : true})
     attributes?: IProductAttribute[] | undefined;

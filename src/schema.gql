@@ -145,6 +145,7 @@ enum Permissions {
   REPORTS_VIEW
   SETTINGS_UPDATE
   SETTINGS_VIEW
+  REMOVE_BASE_CURRENCY_HISTORY
 }
 
 type OneBrandResponse {
@@ -243,6 +244,7 @@ type OneProductVariantsResponse {
   createdBy: OneUserResponse
   updatedBy: OneUserResponse
   price: Float
+  availableQuantity: Int
   attributes: [OneProductAttributeResponse!]
   isPublished: Boolean
   isDefualt: Boolean
@@ -307,12 +309,15 @@ scalar DateTime
 
 type PurchaseItemsResponse {
   costPrice: Float
-  currencySnapshot: SharedCurrency
   orderedQuantity: Int
   productVariantId: OneProductVariantsResponse
   receivedQuantity: Int
   remainingQuantity: Int
   skuSnapshot: String
+  purchaseCurrencySnapshot: SharedCurrency
+  baseCurrencyAtConfirmation: SharedCurrency
+  exchangeRateToBaseSnapshot: Float
+  unitCostInBaseCurrencySnapshot: Float
 }
 
 enum SharedCurrency {
@@ -331,6 +336,7 @@ type OnePurchaseProductResponse {
   supplierNameSnapshot: String
   createdBy: OneUserResponse
   updatedBy: OneUserResponse
+  confirmedAt: String
   expectedAt: String
   receivedAt: String
   createdAt: String

@@ -38,12 +38,7 @@ export class OTPService {
     return otp;
   }
   // ==================== Generate OTP & Send ====================
-  async generateOtpAndSendOtpEmail({
-    email,
-    expiredTime = 1,
-    title = OTPTitleEnum.CONFIRMEMAIL,
-    subject = OTPSubjectEnum.VERIFYACCOUNT,
-  }: GenerateOtpParams): Promise<void> {
+  async generateOtpAndSendOtpEmail({email,expiredTime = 1,title = OTPTitleEnum.CONFIRMEMAIL,subject = OTPSubjectEnum.VERIFYACCOUNT,}: GenerateOtpParams): Promise<void> {
     const code = this.generateOTP();
     const hashedCode = await this.securityService.generateHash(code);
     await this.redis.set({
@@ -101,13 +96,8 @@ export class OTPService {
         Number(await this.redis.get({ key: maxRequestKey })) || 0;
 
       if (newRequestCount > 5) {
-        await this.redis.set({
-          key: blockKey,
-          value: 'true',
-          ttl: expiredTime * 60,
-        });
+        await this.redis.set({key: blockKey,value: 'true',ttl: expiredTime * 60});
         await this.redis.deleteKey(maxRequestKey);
-
         const blockTTL = await this.redis.ttl(blockKey);
 
         throw new ConflictException(
